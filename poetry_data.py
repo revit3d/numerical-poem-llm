@@ -95,6 +95,9 @@ if __name__ == "__main__":
     import prosody
 
     verify_data()
-    scores = [prosody.score(row["poem"].splitlines()) for row in load_sft()]
-    averages = {key: round(mean(row[key] for row in scores), 4) for key in scores[0]}
-    print(json.dumps({"counts": SPLITS, "sft_prosody_mean": averages}, indent=2))
+    poems = [row["poem"].splitlines() for row in load_sft()]
+    report = {"counts": SPLITS}
+    for name, scan in (("sft_prosody_mean", prosody.score), ("sft_reward_prosody_mean", prosody.reward_scores)):
+        scores = [scan(lines) for lines in poems]
+        report[name] = {k: round(mean(row[k] for row in scores), 4) for k in scores[0]}
+    print(json.dumps(report, indent=2))

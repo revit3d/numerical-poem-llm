@@ -1,6 +1,7 @@
 import json
 import unittest
 
+import prosody
 from compare_rewards import AUDIT_DIR, ID_FIELDS, compare, load_old, summary, validate_semantics
 from poetry_data import load_sft
 from poetry_reward import score_poem
@@ -22,7 +23,7 @@ class ComparisonTests(unittest.TestCase):
             if r["kind"] in ("nonsense", "long_line", "two_lines"):
                 self.assertEqual(r["new"]["rhyme_gate"], 0)
 
-    def test_scrambled_words_with_unchanged_meter_and_rhyme(self):
+    def test_scrambled_words_with_matching_syllables_and_endings(self):
         cases = [json.loads(s) for s in (AUDIT_DIR / "scrambled.jsonl").read_text("utf-8").splitlines()]
         sft = load_sft()
         self.assertEqual(len(cases), 32)
@@ -32,9 +33,19 @@ class ComparisonTests(unittest.TestCase):
             self.assertEqual(original["number"], scrambled["number"])
             self.assertEqual(original["topic"], scrambled["topic"])
             self.assertEqual(original["poem"], sft[original["number"] - 1]["poem"])
-            self.assertEqual(score_poem(original["poem"], 1, 1), score_poem(scrambled["poem"], 1, 1))
+            # The substitutions matched the previous scansion. Replacing a
+            # neighbouring word can now change a stress even at a fixed ending.
+            a, b = (r["poem"].splitlines() for r in (original, scrambled))
+            for x, y in zip(a, b, strict=True):
+                self.assertEqual(x.split()[-1:], y.split()[-1:])
+                self.assertEqual([len(w.vowels) for w in prosody._parse(x)],
+                                 [len(w.vowels) for w in prosody._parse(y)])
+            self.assertEqual(prosody.score(a)["rhyme"], prosody.score(b)["rhyme"])
             clean, bad = [score_poem(r["poem"], r["relevance"], r["coherence"])
                           for r in (original, scrambled)]
+            for component in ("format", "novelty", "language"):
+                self.assertEqual(clean[component], bad[component])
+            self.assertGreater(clean["meaning"], bad["meaning"])
             self.assertEqual(bad["rhyme_gate"], 0)
             self.assertLess(bad["reward"], clean["reward"])
 

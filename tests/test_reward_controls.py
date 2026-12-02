@@ -1,10 +1,20 @@
 import unittest
 
 from compare_rewards import AUDIT_DIR, load_old
+from prosody import reward_scores
 from reward_audit.evaluate import controls, manual, read, split_ids, syllables
 
 
 class RewardControlTests(unittest.TestCase):
+    def test_stress_and_rhyme_diagnostics_separate_targeted_edits(self):
+        for target, unchanged in (("meter", "rhyme"), ("rhyme", "meter")):
+            for row in read(AUDIT_DIR / f"manual_{target}.jsonl"):
+                with self.subTest(target=target, topic=row["topic"]):
+                    clean = reward_scores(row["original"].splitlines())
+                    damaged = reward_scores(row["damaged"].splitlines())
+                    self.assertGreater(clean[target], damaged[target])
+                    self.assertAlmostEqual(clean[unchanged], damaged[unchanged])
+
     def test_partitions_disjoint_from_prior_calibration(self):
         old = {r["number"] for r in load_old() if r["split"] == "sft"}
         old.update(r["number"] for r in read(AUDIT_DIR / "scrambled.jsonl"))
