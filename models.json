@@ -1,0 +1,30 @@
+{
+  "base": {
+    "repo_id": "Qwen/Qwen3-1.7B",
+    "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+    "weights_sha256": {
+      "model-00001-of-00002.safetensors": "169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5",
+      "model-00002-of-00002.safetensors": "912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9"
+    }
+  },
+  "reward": {
+    "repo_id": "Qwen/Qwen3-4B-Instruct-2507",
+    "revision": "cdbee75f17c01a7cc42f958dc650907174af0554",
+    "weights_sha256": {
+      "model-00001-of-00003.safetensors": "75311d91bb08cf0b882913da464a1e722a31fb44db35208663487efb7a3d8ed6",
+      "model-00002-of-00003.safetensors": "0b48adbb1f60e901153d91907ba11ce63bd4b8b584482e730f48808d055dfba1",
+      "model-00003-of-00003.safetensors": "7dd39ccca5e4de123c74c14af44c9bf2eb75df33b4614382af0134528e060d5d"
+    }
+  },
+  "judge": {
+    "repo_id": "mistralai/Mistral-Nemo-Instruct-2407",
+    "revision": "04d8a90549d23fc6bd7f642064003592df51e9b3",
+    "weights_sha256": {
+      "model-00001-of-00005.safetensors": "37597b50c825674e56ff1b058f0d148b57dcbc1c39727b641a87ffbf247886ec",
+      "model-00002-of-00005.safetensors": "cec7e36f1451270477569401d5c06af9df8f12da341ff446322796979a30d88b",
+      "model-00003-of-00005.safetensors": "fd68cdd7584ed9bdb5d891cd72fe05abbb50b6ad2860d147786d27a15f764aaa",
+      "model-00004-of-00005.safetensors": "02a05716064ca298c767b7accf9aed9153f9e090eff4605b871de005ce7ce3a9",
+      "model-00005-of-00005.safetensors": "f41f0dd6989345ad1f29d6ab341cbf965bec0954bd90884913ff4cb1b8cc8402"
+    }
+  }
+}

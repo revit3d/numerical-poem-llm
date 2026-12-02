@@ -1,0 +1,37 @@
+{
+  "device": "NVIDIA GeForce RTX 4090",
+  "torch": "2.14.1+cu130",
+  "data": {
+    "sft.jsonl": "0f8473c6a90267aaf268dbc9d268a568dc98218586935f6e07e9568bf37e5319",
+    "grpo.txt": "09c7ff2b923e0a8b0f9bacf6bdf06ce827992412d2260a55cd2ad115ce52505a",
+    "validation.txt": "6ff5f0a84742c7c50c4037056ff1db7264e9e062e9198f6d13d413e188ac1316",
+    "test.txt": "79e8ad0a721825b137ce25ee7c56ef305d7d63c65657af2cbbfe660aa729cdd6"
+  },
+  "base": {
+    "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+    "base_parameters": 1720574976,
+    "trainable_parameters": 34865152,
+    "initial_adapter_sha256": "e136d68211e0bfa97f62aeaa05fd0651d5eaa2970e27f1b3bc6a8aa05792ee33",
+    "sft_answer_tokens_including_eos": {
+      "min": 73,
+      "max": 133
+    },
+    "max_grpo_prompt_tokens": 105,
+    "step": {
+      "batch_size": 2,
+      "loss_before": 4.301083087921143,
+      "loss_after": 4.279813766479492,
+      "grad_norm_before_clipping": 9.195321083068848,
+      "updated_lora_b_matrices": 196,
+      "peak_allocated_gib": 5.603
+    }
+  },
+  "reward": {
+    "revision": "cdbee75f17c01a7cc42f958dc650907174af0554",
+    "peak_allocated_gib": 7.518
+  },
+  "judge": {
+    "revision": "04d8a90549d23fc6bd7f642064003592df51e9b3",
+    "peak_allocated_gib": 8.381
+  }
+}

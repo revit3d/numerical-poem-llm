@@ -214,6 +214,9 @@ tempCodeRunnerFile.py
 # PyPI configuration file
 .pypirc
 
+# Generated adapters and checkpoints
+/artifacts/
+
 # Marimo
 marimo/_static/
 marimo/_lsp/
