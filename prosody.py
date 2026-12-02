@@ -16,6 +16,13 @@ EXTRA = {"замок": (2, 4), "мука": (2, 4), "плачу": (3, 5),
          "пустыни": (2, 5), "стоит": (3, 4), "дорога": (4, 6), "уже": (1, 3),
          "виденье": (2, 4), "видение": (2, 4), "видения": (2, 4)}
 SCHEMES = (((0, 2), (1, 3)), ((0, 1), (2, 3)), ((0, 3), (1, 2)))
+# Period, zero-based position of first beat, number of feet.
+GRIDS = ([(2, phase, feet) for feet in (4, 5) for phase in (1, 0)]
+         + [(3, phase, feet) for feet in (3, 4) for phase in range(3)])
+# GRPO-only corrections, in zero-based syllables. Keep both readings of
+# homographs: за́мер / заме́р, по́том / пото́м, Ва́ли / вали́.
+REWARD_STRESS = {"старик": (1,), "глядя": (0,), "подсобить": (2,),
+                 "замер": (0, 1), "потом": (0, 1), "вали": (0, 1)}
 
 
 @lru_cache(maxsize=1)
@@ -63,12 +70,13 @@ def _parse(line: str) -> list[Word]:
     return [word for t in tokens if (word := _word(t)).vowels]
 
 
-def _scan(words, step, phase, feet):
+def _scan(words, step, phase, feet, *, reward=False):
     """Return fit and the stress reading selected for the last word."""
     if not words:
         return 0.0, None
     target = phase + step * (feet - 1)
     cost, offset, hits = 0.0, 0, 0
+    offbeat_monos = 0
     end = None
     for index, word in enumerate(words):
         n = len(word.vowels)
@@ -92,10 +100,18 @@ def _scan(words, step, phase, feet):
             cost += penalty(stress) + 0.04 * (len(word.stress) > 1)
             if word.text not in WEAK and (offset + stress - phase) % step == 0:
                 hits += 1
+            elif reward and n == 1 and word.text not in WEAK:
+                offbeat_monos += 1
             if last:
                 end = (word, stress)
         offset += n
     cost += 0.17 * max(0, feet - 1 - hits)  # allow a pyrrhic
+    if reward:
+        # Allow one extra accent, but penalize strings of accented monosyllables.
+        cost += 0.32 * max(0, offbeat_monos - 1)
+        # Syllable count is reliable even when lexical stress is unknown.
+        # Permit a stressed ending or one unstressed syllable after the last beat.
+        cost += 0.20 * max(0, target + 1 - offset, offset - target - 2)
     return math.exp(-cost), end
 
 
@@ -120,7 +136,7 @@ def _tail(word, stress):
     return tail, text[idx - 1] if idx else ""
 
 
-def _pair(a, b):
+def _pair(a, b, *, reward=False):
     if a is None or b is None:
         return 0.0
     w, x = a[0].text.replace("ё", "е"), b[0].text.replace("ё", "е")
@@ -128,6 +144,10 @@ def _pair(a, b):
         return 0.0
     t, support = _tail(*a)
     u, other = _tail(*b)
+    if reward:
+        # A final ь after a sibilant does not change its sound (нож — найдёшь).
+        t = re.sub(r"(?<=[жшчщ])ь$", "", t)
+        u = re.sub(r"(?<=[жшчщ])ь$", "", u)
     rich = bool(support and support == other and support not in VOWELS)
     if t == u:
         if len(t) == 1:
@@ -143,34 +163,54 @@ def _pair(a, b):
     return value * (0.9 if len(a[0].stress) > 1 or len(b[0].stress) > 1 else 1.0)
 
 
-def _rhymes(ends):
+def _rhymes(ends, *, reward=False):
     total = 0.0
     for start in range(0, len(ends), 4):
         block = ends[start:start + 4]
         if len(block) == 2:
-            total += 2 * _pair(*block)
+            total += 2 * _pair(*block, reward=reward)
         else:
             block += [None] * (4 - len(block))
-            total += 2 * max(sum(_pair(block[i], block[j]) for i, j in pairs)
+            total += 2 * max(sum(_pair(block[i], block[j], reward=reward) for i, j in pairs)
                              for pairs in SCHEMES)
     words = [end[0].text.replace("ё", "е") for end in ends if end]
     return total / len(ends) * len(set(words)) / max(len(words), 1)
 
 
-def score(lines: list[str]) -> dict[str, float]:
-    """Score the entire poem using one shared metrical grid."""
+def _score(lines: list[str], *, reward: bool) -> dict[str, float]:
     parsed = [_parse(line) for line in lines if line.strip()]
     if not parsed:
-        return {"meter": 0.0, "rhyme": 0.0, "coverage": 0.0}
-    # Period, zero-based position of first beat, number of feet.
-    grids = [(2, phase, feet) for feet in (4, 5) for phase in (1, 0)]
-    grids += [(3, phase, feet) for feet in (3, 4) for phase in range(3)]
-    best, ends = -1.0, []
-    for grid in grids:
-        scans = [_scan(words, *grid) for words in parsed]
-        fit = sum(s for s, _ in scans) / len(scans)
+        parsed = [[]]
+    if reward:
+        for row in parsed:
+            for i, word in enumerate(row):
+                if word.text in REWARD_STRESS:
+                    row[i] = word._replace(stress=REWARD_STRESS[word.text])
+    best = -1.0
+    for grid in GRIDS:
+        scans = [_scan(words, *grid, reward=reward) for words in parsed]
+        values = [s for s, _ in scans]
+        fit = sum(values) / len(values)
+        if reward:
+            # A negative power mean emphasizes weak lines. The shift prevents
+            # an uncertain reading near zero from nullifying the whole poem.
+            inverse_squares = sum((s + 0.1) ** -2 for s in values)
+            fit = max(0.0, min(fit, math.sqrt(len(values) / inverse_squares) - 0.1))
         if fit > best:
-            best, ends = fit, [end for _, end in scans]
+            best, best_values, ends = fit, values, [end for _, end in scans]
     words = [word for row in parsed for word in row]
     coverage = sum(bool(word.stress) for word in words) / max(1, len(words))
-    return {"meter": best, "rhyme": _rhymes(ends), "coverage": coverage}
+    result = {"meter": best, "rhyme": _rhymes(ends, reward=reward), "coverage": coverage}
+    if reward:
+        result.update(mean_meter=sum(best_values) / len(best_values), worst_line=min(best_values))
+    return result
+
+
+def score(lines: list[str]) -> dict[str, float]:
+    """Original mean-based scores, retained for corpus and benchmark comparisons."""
+    return _score(lines, reward=False)
+
+
+def reward_scores(lines: list[str]) -> dict[str, float]:
+    """Choose a shared grid by rhythm alone, then score rhymes on that grid."""
+    return _score(lines, reward=True)

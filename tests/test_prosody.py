@@ -67,5 +67,50 @@ class ProsodyTests(unittest.TestCase):
                 self.assertTrue(0 <= value <= 1)
 
 
+class RewardProsodyTests(unittest.TestCase):
+    def test_shared_grid_and_weak_line(self):
+        clean = TROCHEE * 2
+        bad = ["Гроза волной холмы кроет,", *clean[1:]]
+        good_score = prosody.reward_scores(clean)
+        bad_score = prosody.reward_scores(bad)
+        self.assertGreater(good_score["meter"], 0.90)
+        self.assertGreater(prosody.reward_scores(IAMB)["meter"], 0.90)
+        self.assertEqual(bad_score["rhyme"], good_score["rhyme"])
+        self.assertLess(bad_score["meter"], 0.60)
+        self.assertLess(bad_score["worst_line"], bad_score["meter"])
+        self.assertGreater(bad_score["mean_meter"], bad_score["meter"] + 0.20)
+        self.assertLess(prosody.reward_scores(IAMB + TROCHEE)["meter"], 0.60)
+
+    def test_one_long_line_cannot_hide_in_the_mean(self):
+        clean = IAMB * 2
+        bad = ["Заканчивался вечер, и мне казалось, что " + clean[0], *clean[1:]]
+        result = prosody.reward_scores(bad)
+        self.assertEqual(result["rhyme"], prosody.reward_scores(clean)["rhyme"])
+        self.assertLess(result["meter"], 0.50)
+        self.assertGreater(prosody.score(bad)["meter"], 0.80)
+
+    def test_strings_of_monosyllables(self):
+        lines = ["лес дым мир дождь дом сон мяч " + w
+                 for w in "свет гром цвет ром слон брак клон рак".split()]
+        self.assertEqual(prosody.score(lines)["meter"], 1.0)
+        result = prosody.reward_scores(lines)
+        self.assertEqual(result["rhyme"], 1.0)
+        self.assertLess(result["meter"], 0.50)
+
+    def test_reading_corrections_leave_old_scores_unchanged(self):
+        for a, b in [("старик", "крик"), ("нож", "найдёшь"), ("подсобить", "допить")]:
+            with self.subTest(pair=(a, b)):
+                self.assertGreater(prosody.reward_scores([a, b])["rhyme"], 0.7)
+                self.assertEqual(prosody.score([a, b])["rhyme"], 0)
+
+    def test_empty_and_unknown_words(self):
+        for lines in ([], [""], ["abc", "к", "55"]):
+            self.assertEqual(prosody.reward_scores(lines),
+                             dict(coverage=0, rhyme=0, meter=0, worst_line=0, mean_meter=0))
+        unknown = prosody.reward_scores(["щюхтяфяжная", "кюхтяфяжная"])
+        self.assertEqual(unknown["coverage"], 0)
+        self.assertLess(unknown["meter"], 0.5)
+
+
 if __name__ == "__main__":
     unittest.main()

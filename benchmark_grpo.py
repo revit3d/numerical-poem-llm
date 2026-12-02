@@ -1,4 +1,4 @@
-"""Profile disposable TRL updates with fixed rollout lengths and a proxy reward."""
+"""Profile disposable TRL updates with fixed rollout lengths and the poetry reward."""
 import argparse
 import json
 from statistics import median
@@ -12,7 +12,9 @@ from trl import GRPOConfig, GRPOTrainer
 
 import prosody
 from poetry_data import grpo_examples, verify_data
+from poetry_reward import make_reward
 from prepare_model import ADAPTER, initial_adapter, load_model, snapshot
+from reward_judge import SemanticJudge
 
 
 def now():
@@ -28,13 +30,15 @@ class Timing(TrainerCallback):
         self.start = now()
         self.generation = self.reward = 0.0
         self.lengths = []
+        self.scores = []
 
     def on_step_end(self, args, state, control, **kwargs):
         elapsed = now() - self.start
         self.steps.append({
             "seconds": round(elapsed, 3),
             "generation": round(self.generation, 3),
-            "reward": round(self.reward, 3),
+            "reward_seconds": round(self.reward, 3),
+            "mean_reward": sum(self.scores) / len(self.scores),
             "count": len(self.lengths),
             "min_length": min(self.lengths),
             "max_length": max(self.lengths),
@@ -48,7 +52,7 @@ def benchmark(args, directory):
     tokenizer = AutoTokenizer.from_pretrained(base, padding_side="left", local_files_only=True)
     judge_tok = AutoTokenizer.from_pretrained(reward_path, padding_side="left", local_files_only=True)
     judge = load_model(reward_path).eval().requires_grad_(False)
-    digits = [judge_tok.encode(str(i), add_special_tokens=False)[0] for i in range(5)]
+    semantic = SemanticJudge(judge, judge_tok)
     model = initial_adapter(load_model(base))
     # Exercise long prompts and the full KV cache without using held-out topics.
     rows = sorted(grpo_examples(tokenizer), key=lambda r: len(tokenizer.encode(r["prompt"])))
@@ -62,10 +66,8 @@ def benchmark(args, directory):
             return result
 
     @torch.no_grad()
-    def proxy_reward(completions, topic, completion_ids, **kwargs):
-        # Stand-in for the final scoring function. One judge pass per poem plus scansion.
-        start = now()
-        timer.lengths.extend(map(len, completion_ids))
+    def proxy_reward(completions, topic):
+        # Reproduce the original speed measurements.
         values = []
         for pos in range(0, len(completions), 8):
             texts = []
@@ -75,12 +77,21 @@ def benchmark(args, directory):
                     [{"role": "user", "content": q}], add_generation_prompt=True, tokenize=False,
                 ))
             inputs = judge_tok(texts, padding=True, return_tensors="pt", add_special_tokens=False).to("cuda")
-            logits = judge(**inputs, use_cache=False, logits_to_keep=1).logits[:, -1, digits]
+            logits = judge(**inputs, use_cache=False, logits_to_keep=1).logits[:, -1, semantic.digits]
             points = (logits.float().softmax(-1) * torch.arange(5, device="cuda")).sum(-1) / 4
             for score, poem in zip(points.tolist(), completions[pos:pos+8]):
                 metrics = prosody.score(poem.splitlines())
                 values.append((metrics["meter"] + metrics["rhyme"] + score) / 3)
+        return values
+
+    reward = proxy_reward if args.legacy_reward else make_reward(semantic)
+
+    def timed_reward(completions, topic, completion_ids, **kwargs):
+        start = now()
+        values = reward(completions, topic)
         timer.reward += now() - start
+        timer.lengths.extend(map(len, completion_ids))
+        timer.scores.extend(values)
         return values
 
     config = GRPOConfig(
@@ -93,7 +104,7 @@ def benchmark(args, directory):
         save_strategy="no", logging_strategy="no", report_to="none", disable_tqdm=True,
     )
     trainer = TimedTrainer(
-        model=model, args=config, train_dataset=dataset, reward_funcs=proxy_reward,
+        model=model, args=config, train_dataset=dataset, reward_funcs=timed_reward,
         processing_class=tokenizer, callbacks=[timer],
     )
     trainer.train()
@@ -114,8 +125,10 @@ def main():
     parser.add_argument("--microbatch", type=int, default=4)
     parser.add_argument("--length", type=int, default=128)
     parser.add_argument("--steps", type=int, default=3)
+    parser.add_argument("--legacy-reward", action="store_true", help="Use the original benchmark formula")
     args = parser.parse_args()
-    if (min(vars(args).values()) < 1 or args.rollout % 8 or args.effective % args.rollout
+    if (min(args.microbatch, args.effective, args.rollout, args.length, args.steps) < 1
+            or args.rollout % 8 or args.effective % args.rollout
             or args.rollout % args.microbatch):
         parser.error("Rollout must be divisible by 8 and microbatch, and divide effective batch")
     if not ADAPTER.is_dir():
